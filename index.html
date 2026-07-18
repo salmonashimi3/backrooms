@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>THE BACKROOMS - 무한의 노란 방</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { width:100%; height:100%; overflow:hidden; background:#000; font-family:'Courier New', monospace; }
+  #game {
+    display:block; width:100%; height:100%; cursor:crosshair;
+    image-rendering:pixelated; image-rendering:crisp-edges;
+  }
+
+  /* ---------- HUD ---------- */
+  #hud { position:fixed; inset:0; pointer-events:none; z-index:10; }
+  #crosshair {
+    position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+    width:5px; height:5px; border-radius:50%;
+    background:rgba(255,255,255,.5); box-shadow:0 0 6px rgba(255,255,255,.35);
+  }
+  #batteryBox { position:absolute; top:18px; left:18px; color:#ddd; text-shadow:0 0 4px #000; }
+  #batteryBox .label { font-size:12px; letter-spacing:2px; color:#aaa; margin-bottom:4px; }
+  #batteryOuter {
+    width:170px; height:16px; border:2px solid #888; border-radius:3px;
+    background:rgba(0,0,0,.5); position:relative;
+  }
+  #batteryOuter::after {
+    content:''; position:absolute; right:-7px; top:3px; width:5px; height:6px;
+    background:#888; border-radius:0 2px 2px 0;
+  }
+  #batteryFill { height:100%; width:100%; background:#7fd45a; transition:width .3s, background .3s; }
+  #battText { font-size:12px; margin-top:4px; color:#bbb; }
+  #battCount { position:absolute; top:18px; right:18px; color:#cfc9a5; font-size:14px; text-align:right; text-shadow:0 0 4px #000; }
+  #message {
+    position:absolute; bottom:70px; width:100%; text-align:center;
+    color:#e8e0b0; font-size:16px; text-shadow:0 0 8px #000, 0 0 3px #000;
+    opacity:0; transition:opacity .4s;
+  }
+  #hint {
+    position:absolute; bottom:18px; width:100%; text-align:center;
+    color:rgba(255,255,255,.35); font-size:11px; letter-spacing:1px;
+  }
+  #vignette {
+    position:absolute; inset:0;
+    background:radial-gradient(ellipse at center, transparent 42%, rgba(0,0,0,.8) 100%);
+  }
+  #dangerVignette {
+    position:absolute; inset:0; opacity:0; transition:opacity .25s;
+    background:radial-gradient(ellipse at center, transparent 45%, rgba(120,0,0,.55) 100%);
+  }
+
+  /* ---------- overlays ---------- */
+  .overlay {
+    position:fixed; inset:0; z-index:20; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; text-align:center;
+    background:rgba(0,0,0,.93); color:#e8e0b0; padding:20px;
+  }
+  .overlay h1 { font-size:42px; letter-spacing:6px; margin-bottom:8px; color:#d9c96a; text-shadow:0 0 25px rgba(217,201,106,.5); }
+  .overlay h2 { font-size:14px; color:#8a835e; letter-spacing:3px; margin-bottom:34px; }
+  .overlay .controls { font-size:14px; line-height:2; color:#b9b28a; margin-bottom:30px; }
+  .overlay .controls b { color:#efe6ae; }
+  .overlay .warn { color:#c25b4a; font-size:13px; margin-bottom:26px; line-height:1.8; }
+  .overlay button {
+    pointer-events:auto; cursor:pointer; font-family:inherit;
+    font-size:16px; letter-spacing:3px; padding:13px 44px;
+    background:transparent; color:#e8e0b0; border:2px solid #8a835e; border-radius:2px;
+    transition:all .2s;
+  }
+  .overlay button:hover { background:#d9c96a; color:#111; border-color:#d9c96a; }
+  #deadOverlay { display:none; background:rgba(10,0,0,.96); }
+  #deadOverlay h1 { color:#c0271b; text-shadow:0 0 40px rgba(200,0,0,.8); animation:pulse 1.2s infinite; }
+  #winOverlay { display:none; }
+  #winOverlay h1 { color:#9fd45a; text-shadow:0 0 30px rgba(120,220,80,.5); }
+  .stats { font-size:13px; color:#999; margin-bottom:28px; line-height:1.9; }
+  @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:.55;} }
+  #scare {
+    position:fixed; inset:0; z-index:30; display:none; align-items:center; justify-content:center;
+    background:#000; overflow:hidden;
+  }
+  #scare .eyes { display:flex; gap:90px; animation:scareZoom .5s ease-out forwards; }
+  #scare .eye {
+    width:46px; height:46px; border-radius:50%;
+    background:radial-gradient(circle, #fff 25%, #ff2200 60%, transparent 75%);
+    box-shadow:0 0 60px 25px rgba(255,30,0,.65);
+  }
+  @keyframes scareZoom { from { transform:scale(.25); opacity:.2; } to { transform:scale(3.4); opacity:1; } }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud">
+  <div id="vignette"></div>
+  <div id="dangerVignette"></div>
+  <div id="crosshair"></div>
+  <div id="batteryBox">
+    <div class="label">FLASHLIGHT</div>
+    <div id="batteryOuter"><div id="batteryFill"></div></div>
+    <div id="battText">100%</div>
+  </div>
+  <div id="battCount">🔋 배터리: 0 / 8</div>
+  <div id="message"></div>
+  <div id="hint">WASD 이동 · 마우스(클릭) 시점 · SHIFT 달리기 · F 손전등</div>
+</div>
+
+<div id="startOverlay" class="overlay">
+  <h1>THE BACKROOMS</h1>
+  <h2>LEVEL 0 — 무한의 노란 방</h2>
+  <div class="controls">
+    <b>W A S D</b> — 이동 &nbsp;&nbsp; <b>마우스</b> — 시점 (화면 클릭)<br>
+    <b>SHIFT</b> — 달리기 &nbsp;&nbsp; <b>F</b> — 손전등 켜기/끄기
+  </div>
+  <div class="warn">
+    당신은 현실에서 미끄러져 이곳에 떨어졌다.<br>
+    젖은 카펫 냄새, 웅웅거리는 형광등… 그리고 <b>당신 말고 다른 무언가</b>.<br>
+    초록빛 <b>EXIT</b>를 찾아 탈출하라. 손전등 배터리는 유한하다.<br>
+    …그리고 불빛은 <b>그것</b>을 부른다.
+  </div>
+  <button id="startBtn">들 어 간 다</button>
+</div>
+
+<div id="deadOverlay" class="overlay">
+  <h1>잡혔다</h1>
+  <h2>NO ESCAPE</h2>
+  <div class="stats" id="deadStats"></div>
+  <button class="againBtn">다 시 도 전</button>
+</div>
+
+<div id="winOverlay" class="overlay">
+  <h1>탈출 성공</h1>
+  <h2>YOU CLIPPED BACK TO REALITY</h2>
+  <div class="stats" id="winStats"></div>
+  <button class="againBtn">한 번 더</button>
+</div>
+
+<div id="scare"><div class="eyes"><div class="eye"></div><div class="eye"></div></div></div>
+
+<script>
+'use strict';
+/* =========================================================
+   THE BACKROOMS — 의존성 없는 자체 레이캐스팅 3D 엔진
+   ========================================================= */
+
+// ---------- 상수 (1 셀 = 1 유닛) ----------
+const GRID = 31;
+const RES_W = 420, RES_H = 262;         // 내부 렌더 해상도
+const FOV = 66 * Math.PI/180;
+const PLANE = Math.tan(FOV/2);
+const WALK_SPD = 1.55, RUN_SPD = 2.45;
+const ENT_WANDER = 0.6, ENT_CHASE = 2.1;
+const PLAYER_R = 0.22;
+const BATTERY_DRAIN = 1.35;             // %/s
+const BATTERY_PICK = 35;
+const NUM_BATTERIES = 8;
+const FLASH_RANGE = 9;                  // 손전등 도달 거리(셀)
+
+// ---------- 전역 상태 ----------
+let grid = [];
+let spawnCell, exitCell, entitySpawnCell, batteryCells = [];
+const player = { x:0, y:0, yaw:0, pitch:0 };
+const ent = { x:0, y:0, state:'wander', path:[], pathI:0, repath:0, loseT:0, bob:0 };
+let batteries = [];                     // {x,y,taken}
+const keys = {};
+let flashOn = true, battery = 100, battFound = 0;
+let gameState = 'start';
+let elapsed = 0, headBob = 0;
+let ambientBase = 0.34, flickerT = 0, blackoutT = 0, ambientNow = 0.34;
+
+// ---------- DOM ----------
+const $ = id => document.getElementById(id);
+const canvas = $('game');
+const ctx = canvas.getContext('2d');
+canvas.width = RES_W; canvas.height = RES_H;
+const msgEl = $('message');
+let msgTimer = null;
+function showMsg(t, ms=2600){
+  msgEl.textContent = t; msgEl.style.opacity = 1;
+  clearTimeout(msgTimer);
+  msgTimer = setTimeout(()=> msgEl.style.opacity = 0, ms);
+}
+
+// =========================================================
+// 미로 생성 (랜덤 벽 세그먼트 + 연결성 보장)
+// =========================================================
+const ck = (i,j) => i + ',' + j;
+const isWall = (i,j) => (i<0||j<0||i>=GRID||j>=GRID) ? true : grid[j][i]===1;
+const toCell = v => Math.round(v);
+
+function genMaze(){
+  for(let tries=0; tries<60; tries++){
+    grid = Array.from({length:GRID}, ()=> Array(GRID).fill(0));
+    for(let i=0;i<GRID;i++){ grid[0][i]=grid[GRID-1][i]=1; grid[i][0]=grid[i][GRID-1]=1; }
+    for(let s=0;s<95;s++){
+      let i = 1 + (Math.random()*(GRID-2))|0;
+      let j = 1 + (Math.random()*(GRID-2))|0;
+      const horiz = Math.random() < .5;
+      const len = 2 + (Math.random()*5)|0;
+      for(let k=0;k<len;k++){
+        const ci = horiz ? i+k : i, cj = horiz ? j : j+k;
+        if(ci>0 && ci<GRID-1 && cj>0 && cj<GRID-1) grid[cj][ci] = 1;
+      }
+    }
+    for(let p=0;p<40;p++){
+      grid[1+(Math.random()*(GRID-2))|0][1+(Math.random()*(GRID-2))|0] = 1;
+    }
+    // 스폰: 중앙 근처 빈 칸
+    spawnCell = null;
+    outer:
+    for(let r=0;r<GRID;r++){
+      for(let dj=-r;dj<=r;dj++) for(let di=-r;di<=r;di++){
+        const i=(GRID>>1)+di, j=(GRID>>1)+dj;
+        if(i>0&&i<GRID-1&&j>0&&j<GRID-1&&grid[j][i]===0){ spawnCell=[i,j]; break outer; }
+      }
+    }
+    if(!spawnCell) continue;
+    // BFS 연결성
+    const dist = {}; const q = [spawnCell];
+    dist[ck(spawnCell[0],spawnCell[1])] = 0;
+    while(q.length){
+      const [ci,cj] = q.shift();
+      const d = dist[ck(ci,cj)];
+      for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+        const ni=ci+dx, nj=cj+dy;
+        if(ni<0||nj<0||ni>=GRID||nj>=GRID||grid[nj][ni]===1) continue;
+        if(dist[ck(ni,nj)]===undefined){ dist[ck(ni,nj)]=d+1; q.push([ni,nj]); }
+      }
+    }
+    let open = 0;
+    for(let j=0;j<GRID;j++) for(let i=0;i<GRID;i++){
+      if(grid[j][i]===0){
+        if(dist[ck(i,j)]===undefined) grid[j][i]=1; else open++;
+      }
+    }
+    if(open < GRID*GRID*0.35) continue;
+    // 출구 = 가장 먼 칸
+    let far = spawnCell, fd = 0;
+    for(const k in dist){ if(dist[k]>fd){ fd=dist[k]; far=k.split(',').map(Number); } }
+    exitCell = far;
+    const farCells = Object.keys(dist).filter(k=>dist[k]>14).map(k=>k.split(',').map(Number));
+    entitySpawnCell = farCells.length ? farCells[(Math.random()*farCells.length)|0] : exitCell;
+    const cand = Object.keys(dist).filter(k=>dist[k]>6).map(k=>k.split(',').map(Number));
+    batteryCells = [];
+    const used = new Set([ck(...exitCell), ck(...entitySpawnCell)]);
+    while(batteryCells.length < NUM_BATTERIES && cand.length){
+      const c = cand.splice((Math.random()*cand.length)|0, 1)[0];
+      if(!used.has(ck(c[0],c[1]))){ used.add(ck(c[0],c[1])); batteryCells.push(c); }
+    }
+    return true;
+  }
+  return false;
+}
+
+// =========================================================
+// 경로 탐색 & 시야
+// =========================================================
+function findPath(fi,fj,ti,tj){
+  if(isWall(ti,tj)) return [];
+  const prev = {}; const q = [[fi,fj]];
+  const seen = new Set([ck(fi,fj)]);
+  while(q.length){
+    const [ci,cj] = q.shift();
+    if(ci===ti && cj===tj){
+      const path = []; let cur = [ci,cj];
+      while(ck(cur[0],cur[1]) !== ck(fi,fj)){
+        path.push(cur); cur = prev[ck(cur[0],cur[1])];
+      }
+      return path.reverse();
+    }
+    for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+      const ni=ci+dx, nj=cj+dy, k=ck(ni,nj);
+      if(isWall(ni,nj) || seen.has(k)) continue;
+      seen.add(k); prev[k]=[ci,cj]; q.push([ni,nj]);
+    }
+  }
+  return [];
+}
+
+function hasLOS(x1,y1,x2,y2){
+  const dx=x2-x1, dy=y2-y1;
+  const d = Math.hypot(dx,dy);
+  const steps = Math.ceil(d/.15);
+  for(let s=1;s<steps;s++){
+    const t=s/steps;
+    if(isWall(toCell(x1+dx*t), toCell(y1+dy*t))) return false;
+  }
+  return true;
+}
+
+function randomOpenCell(){
+  for(let t=0;t<300;t++){
+    const i=1+(Math.random()*(GRID-2))|0, j=1+(Math.random()*(GRID-2))|0;
+    if(!isWall(i,j)) return [i,j];
+  }
+  return spawnCell;
+}
+
+// =========================================================
+// 텍스처 & 스프라이트 (절차 생성)
+// =========================================================
+function mkCanvas(w,h,fn){
+  const c = document.createElement('canvas'); c.width=w; c.height=h;
+  fn(c.getContext('2d'), w, h);
+  return c;
+}
+
+// 노란 벽지
+const wallTex = mkCanvas(64,64,(g,W,H)=>{
+  g.fillStyle='#b7a458'; g.fillRect(0,0,W,H);
+  for(let x=0;x<W;x+=8){
+    g.fillStyle = (x/8)%2 ? 'rgba(0,0,0,.07)' : 'rgba(255,255,255,.05)';
+    g.fillRect(x,0,8,H);
+  }
+  for(let n=0;n<160;n++){
+    g.fillStyle = `rgba(${Math.random()<.5?0:70},${Math.random()<.5?0:55},0,${.04+Math.random()*.07})`;
+    g.fillRect((Math.random()*W)|0,(Math.random()*H)|0,1+Math.random()*2,1+Math.random()*2);
+  }
+  const gr=g.createLinearGradient(0,H*.72,0,H);
+  gr.addColorStop(0,'rgba(0,0,0,0)'); gr.addColorStop(1,'rgba(35,25,0,.4)');
+  g.fillStyle=gr; g.fillRect(0,H*.72,W,H*.28);
+  g.fillStyle='rgba(0,0,0,.25)'; g.fillRect(0,H-2,W,2); g.fillRect(0,0,W,1);
+});
+
+// 어두운 얼룩 벽 변형
+const wallTex2 = mkCanvas(64,64,(g,W,H)=>{
+  g.drawImage(wallTex,0,0);
+  g.fillStyle='rgba(40,30,5,.20)';
+  g.beginPath(); g.arc(W*.55,H*.68,9,0,7); g.fill();
+  g.beginPath(); g.arc(W*.25,H*.35,5,0,7); g.fill();
+  g.beginPath(); g.arc(W*.75,H*.25,4,0,7); g.fill();
+});
+
+// 엔티티 몸통 (실루엣)
+const entBody = mkCanvas(96,192,(g,W,H)=>{
+  g.fillStyle='#0d0c0a';
+  // 몸
+  g.beginPath();
+  g.ellipse(W/2, H*.62, W*.16, H*.38, 0, 0, 7); g.fill();
+  // 머리 (길쭉)
+  g.beginPath();
+  g.ellipse(W/2, H*.16, W*.14, H*.13, 0, 0, 7); g.fill();
+  // 팔 (비정상적으로 긴)
+  g.strokeStyle='#0d0c0a'; g.lineWidth=7; g.lineCap='round';
+  g.beginPath(); g.moveTo(W*.36,H*.33); g.lineTo(W*.20,H*.72); g.stroke();
+  g.beginPath(); g.moveTo(W*.64,H*.33); g.lineTo(W*.80,H*.72); g.stroke();
+  // 다리
+  g.lineWidth=8;
+  g.beginPath(); g.moveTo(W*.44,H*.85); g.lineTo(W*.42,H*.99); g.stroke();
+  g.beginPath(); g.moveTo(W*.56,H*.85); g.lineTo(W*.58,H*.99); g.stroke();
+});
+// 엔티티 눈 (어둠 속에서도 빛남)
+const entEyes = mkCanvas(96,192,(g,W,H)=>{
+  for(const sx of [-1,1]){
+    const x = W/2 + sx*W*.055, y = H*.15;
+    const gr = g.createRadialGradient(x,y,0,x,y,7);
+    gr.addColorStop(0,'#fff'); gr.addColorStop(.4,'#ff3311'); gr.addColorStop(1,'rgba(255,30,0,0)');
+    g.fillStyle=gr;
+    g.beginPath(); g.arc(x,y,7,0,7); g.fill();
+  }
+});
+
+// 배터리 아이템
+const battTex = mkCanvas(32,48,(g,W,H)=>{
+  g.fillStyle='#59d977';
+  g.fillRect(W*.25,H*.2,W*.5,H*.7);
+  g.fillStyle='#fff'; g.fillRect(W*.4,H*.1,W*.2,H*.1);
+  g.fillStyle='rgba(0,0,0,.35)';
+  g.font='bold 14px monospace'; g.textAlign='center';
+  g.fillText('+', W/2, H*.62);
+  const gr=g.createRadialGradient(W/2,H/2,2,W/2,H/2,W*.7);
+  gr.addColorStop(0,'rgba(120,255,150,.35)'); gr.addColorStop(1,'rgba(120,255,150,0)');
+  g.fillStyle=gr; g.fillRect(0,0,W,H);
+});
+
+// 출구 문
+const exitTex = mkCanvas(96,160,(g,W,H)=>{
+  g.fillStyle='#06180a'; g.fillRect(0,0,W,H);
+  g.fillStyle='#0a2f12'; g.fillRect(4,4,W-8,H-8);
+  const gr=g.createRadialGradient(W/2,H*.55,4,W/2,H*.55,W*.6);
+  gr.addColorStop(0,'#7bffa4'); gr.addColorStop(.5,'#1ec95b'); gr.addColorStop(1,'#0a2f12');
+  g.fillStyle=gr; g.fillRect(8,H*.25,W-16,H*.72);
+  g.fillStyle='#001505'; g.fillRect(10,8,W-20,H*.14);
+  g.fillStyle='#4bff86'; g.font='bold 17px monospace'; g.textAlign='center';
+  g.fillText('EXIT', W/2, H*.135);
+});
+
+// 스프라이트 밝기 합성용 스크래치
+const scratch = document.createElement('canvas');
+scratch.width=128; scratch.height=256;
+const sctx = scratch.getContext('2d');
+
+// =========================================================
+// 이동 & 충돌
+// =========================================================
+function collide(nx, ny){
+  const ci=toCell(nx), cj=toCell(ny);
+  for(let dj=-1;dj<=1;dj++) for(let di=-1;di<=1;di++){
+    const i=ci+di, j=cj+dj;
+    if(!isWall(i,j)) continue;
+    const px = Math.max(i-.5, Math.min(nx, i+.5));
+    const py = Math.max(j-.5, Math.min(ny, j+.5));
+    if(Math.hypot(nx-px, ny-py) < PLAYER_R) return true;
+  }
+  return false;
+}
+
+function movePlayer(dt){
+  let fx=0, fy=0;
+  if(keys['KeyW']) fy+=1;
+  if(keys['KeyS']) fy-=1;
+  if(keys['KeyA']) fx-=1;
+  if(keys['KeyD']) fx+=1;
+  if(!fx && !fy) return false;
+  const l=Math.hypot(fx,fy); fx/=l; fy/=l;
+  const spd = (keys['ShiftLeft']||keys['ShiftRight']) ? RUN_SPD : WALK_SPD;
+  const cos=Math.cos(player.yaw), sin=Math.sin(player.yaw);
+  const dx = (cos*fy - sin*fx) * spd * dt;
+  const dy = (sin*fy + cos*fx) * spd * dt;
+  if(!collide(player.x+dx, player.y)) player.x += dx;
+  if(!collide(player.x, player.y+dy)) player.y += dy;
+  return true;
+}
+
+// =========================================================
+// 엔티티 AI
+// =========================================================
+function entityAI(dt){
+  const distP = Math.hypot(player.x-ent.x, player.y-ent.y);
+  const los = distP < 10 && hasLOS(ent.x, ent.y, player.x, player.y);
+  const detect = flashOn ? 5.5 : 1.8;
+
+  if(los && distP < detect){
+    if(ent.state !== 'chase'){
+      ent.state = 'chase';
+      showMsg('…그것이 당신을 발견했다. 도망쳐!', 2000);
+    }
+    ent.loseT = 0;
+  } else if(ent.state === 'chase'){
+    ent.loseT += dt;
+    if(ent.loseT > 4.5 && distP > 3.5){
+      ent.state = 'wander'; ent.path=[]; ent.repath=0;
+      showMsg('…따돌린 것 같다.', 2000);
+    }
+  }
+
+  const spd = ent.state==='chase' ? ENT_CHASE : ENT_WANDER;
+
+  ent.repath -= dt;
+  if(ent.repath <= 0){
+    let target = null;
+    if(ent.state === 'chase'){
+      target = [toCell(player.x), toCell(player.y)];
+      ent.repath = .4;
+    } else if(!(ent.pathI < ent.path.length)){
+      target = randomOpenCell();
+      ent.repath = 1;
+    } else ent.repath = 1;
+    if(target){
+      ent.path = findPath(toCell(ent.x), toCell(ent.y), target[0], target[1]);
+      ent.pathI = 0;
+    }
+  }
+
+  if(ent.pathI < ent.path.length){
+    const wp = ent.path[ent.pathI];
+    const dx = wp[0]-ent.x, dy = wp[1]-ent.y;
+    const d = Math.hypot(dx,dy);
+    if(d < .1) ent.pathI++;
+    else { ent.x += dx/d*spd*dt; ent.y += dy/d*spd*dt; }
+  } else if(ent.state==='chase' && distP > .1){
+    ent.x += (player.x-ent.x)/distP*spd*dt;
+    ent.y += (player.y-ent.y)/distP*spd*dt;
+  }
+
+  ent.bob += dt * (ent.state==='chase' ? 13 : 5);
+
+  const danger = Math.max(0, 1 - distP/4.5);
+  $('dangerVignette').style.opacity = ent.state==='chase' ? Math.min(.95, .3+danger) : danger*.5;
+
+  if(distP < .5) gameOver();
+}
+
+// =========================================================
+// 배터리 / 손전등 / 출구 / 조명 연출
+// =========================================================
+let flashFlickerMul = 1;
+function updateBattery(dt){
+  if(flashOn){
+    battery = Math.max(0, battery - BATTERY_DRAIN*dt);
+    if(battery <= 0){
+      flashOn = false;
+      showMsg('손전등이 꺼졌다… 배터리를 찾아야 한다.', 3200);
+    }
+  }
+  flashFlickerMul = 1;
+  if(flashOn && battery < 20 && Math.random() < .13) flashFlickerMul = Math.random()*.4;
+
+  const f = $('batteryFill');
+  f.style.width = battery+'%';
+  f.style.background = battery>50 ? '#7fd45a' : battery>20 ? '#d4b95a' : '#d45a5a';
+  $('battText').textContent = Math.ceil(battery) + '%' + (flashOn ? '' : ' [꺼짐]');
+}
+
+function updatePickups(){
+  for(const b of batteries){
+    if(b.taken) continue;
+    if(Math.hypot(player.x-b.x, player.y-b.y) < .55){
+      b.taken = true;
+      battery = Math.min(100, battery + BATTERY_PICK);
+      battFound++;
+      $('battCount').textContent = `🔋 배터리: ${battFound} / ${NUM_BATTERIES}`;
+      showMsg('배터리 획득! +'+BATTERY_PICK+'%', 1800);
+    }
+  }
+  if(Math.hypot(player.x-exitCell[0], player.y-exitCell[1]) < .6) win();
+}
+
+function lightsFX(dt){
+  flickerT -= dt;
+  if(flickerT <= 0){
+    flickerT = .06 + Math.random()*.22;
+    ambientNow = ambientBase * (0.86 + Math.random()*.18);
+  }
+  if(blackoutT > 0){
+    blackoutT -= dt;
+    ambientNow = .05;
+    if(blackoutT <= 0) showMsg('…형광등이 다시 켜졌다.', 1500);
+  } else if(Math.random() < dt/50){
+    blackoutT = 1.2 + Math.random()*2.2;
+    showMsg('…불이 나갔다.', 1500);
+  }
+}
+
+// =========================================================
+// 렌더링 (레이캐스팅)
+// =========================================================
+const zbuf = new Float32Array(RES_W);
+
+function colBrightness(colX, dist){
+  // 화면 중심에서 벗어난 정도 (손전등 원뿔)
+  const off = Math.abs(colX - RES_W/2) / (RES_W/2);   // 0(중앙)~1(가장자리)
+  const cone = Math.max(0, 1 - off*off*2.2);
+  const fall = Math.max(0, 1 - dist/FLASH_RANGE);
+  const flash = flashOn ? cone * fall * flashFlickerMul * 1.05 : 0;
+  const amb = ambientNow * Math.max(.25, 1 - dist/14);
+  return Math.min(1, amb + flash);
+}
+
+function render(){
+  const W=RES_W, H=RES_H;
+  const dirX=Math.cos(player.yaw), dirY=Math.sin(player.yaw);
+  const plX=-dirY*PLANE, plY=dirX*PLANE;
+  const ho = (player.pitch*H*.6 + Math.sin(headBob)*3) | 0;   // 지평선 오프셋
+
+  // 천장
+  let g = ctx.createLinearGradient(0,0,0,H/2+ho);
+  const cB = Math.min(1, ambientNow*2.2 + (flashOn?.12:0));
+  g.addColorStop(0, `rgba(${52*cB|0},${48*cB|0},${30*cB|0},1)`);
+  g.addColorStop(1, `rgba(${18*cB|0},${16*cB|0},${9*cB|0},1)`);
+  ctx.fillStyle=g; ctx.fillRect(0,0,W,H/2+ho);
+  // 바닥
+  g = ctx.createLinearGradient(0,H/2+ho,0,H);
+  const fB = Math.min(1, ambientNow*2 + (flashOn? .5*flashFlickerMul : 0));
+  g.addColorStop(0, `rgba(${16*fB|0},${13*fB|0},${6*fB|0},1)`);
+  g.addColorStop(1, `rgba(${95*fB|0},${82*fB|0},${40*fB|0},1)`);
+  ctx.fillStyle=g; ctx.fillRect(0,H/2+ho,W,H-(H/2+ho));
+
+  // 벽 (DDA)
+  for(let x=0;x<W;x++){
+    const camX = 2*x/W - 1;
+    const rdX = dirX + plX*camX;
+    const rdY = dirY + plY*camX;
+    let mapX = toCell(player.x), mapY = toCell(player.y);
+    // 셀 경계가 정수±0.5 이므로 좌표를 +0.5 이동한 격자에서 DDA
+    const px = player.x + .5, py = player.y + .5;
+    mapX = Math.floor(px); mapY = Math.floor(py);
+    const ddX = Math.abs(1/(rdX||1e-9)), ddY = Math.abs(1/(rdY||1e-9));
+    let stepX, stepY, sideX, sideY;
+    if(rdX<0){ stepX=-1; sideX=(px-mapX)*ddX; } else { stepX=1; sideX=(mapX+1-px)*ddX; }
+    if(rdY<0){ stepY=-1; sideY=(py-mapY)*ddY; } else { stepY=1; sideY=(mapY+1-py)*ddY; }
+    let side=0, hit=0, guard=0;
+    while(!hit && guard++<64){
+      if(sideX < sideY){ sideX+=ddX; mapX+=stepX; side=0; }
+      else { sideY+=ddY; mapY+=stepY; side=1; }
+      if(mapX<0||mapY<0||mapX>=GRID||mapY>=GRID || grid[mapY][mapX]===1) hit=1;
+    }
+    const perp = side===0 ? sideX-ddX : sideY-ddY;
+    const dist = Math.max(.05, perp);
+    zbuf[x] = dist;
+    const lineH = H/dist;
+    const dStart = (-lineH/2 + H/2 + ho) | 0;
+    // 텍스처 좌표
+    let wallX = side===0 ? py + dist*rdY : px + dist*rdX;
+    wallX -= Math.floor(wallX);
+    let texX = (wallX*64)|0;
+    if((side===0 && rdX>0) || (side===1 && rdY<0)) texX = 63-texX;
+    const tex = ((mapX*7+mapY*13)%5===0) ? wallTex2 : wallTex;
+    ctx.drawImage(tex, texX, 0, 1, 64, x, dStart, 1, lineH);
+    // 어둠
+    let b = colBrightness(x, dist);
+    if(side===1) b *= .82;               // 면 방향 음영
+    if(b < 1){
+      ctx.fillStyle = `rgba(0,0,0,${(1-b).toFixed(3)})`;
+      ctx.fillRect(x, dStart, 1, lineH+1);
+    }
+  }
+
+  // ---------- 스프라이트 ----------
+  const sprites = [];
+  for(const b of batteries){
+    if(!b.taken) sprites.push({x:b.x, y:b.y, tex:battTex, w:.28, h:.42, lift:.18, glow:.55});
+  }
+  sprites.push({x:exitCell[0], y:exitCell[1], tex:exitTex, w:.9, h:1.5, lift:0, glow:.75});
+  const eScale = 1 + Math.sin(ent.bob)*.03;
+  sprites.push({x:ent.x, y:ent.y, tex:entBody, w:.62*eScale, h:1.28, lift:0, glow:0, eyes:true});
+
+  const invDet = 1/(plX*dirY - dirX*plY);
+  for(const s of sprites){
+    s.dx = s.x - player.x; s.dy = s.y - player.y;
+    s.depth = invDet * (-plY*s.dx + plX*s.dy);
+  }
+  sprites.sort((a,b)=> b.depth - a.depth);
+
+  for(const s of sprites){
+    if(s.depth <= .1) continue;
+    const tX = invDet * (dirY*s.dx - dirX*s.dy);
+    const scrX = (W/2) * (1 + tX/s.depth);
+    const hpx = Math.abs(H*s.h/s.depth);
+    const wpx = Math.abs(H*s.w/s.depth);
+    const floorY = H/2 + (H/2)/s.depth + ho;      // 그 지점 바닥 라인
+    const top = floorY - hpx - (H*s.lift/s.depth);
+    const x0 = Math.max(0, Math.ceil(scrX - wpx/2));
+    const x1 = Math.min(W-1, Math.floor(scrX + wpx/2));
+    if(x1 < x0) continue;
+    // 밝기: 손전등 원뿔 + 자체발광(glow)
+    let b = colBrightness((scrX|0+W)%W, s.depth);
+    b = Math.min(1, Math.max(b, s.glow||0));
+    // 스크래치에 어둡게 합성
+    const sw = s.tex.width, sh = s.tex.height;
+    sctx.clearRect(0,0,scratch.width,scratch.height);
+    sctx.globalCompositeOperation='source-over';
+    sctx.drawImage(s.tex, 0, 0);
+    if(b < 1){
+      sctx.globalCompositeOperation='source-atop';
+      sctx.fillStyle=`rgba(0,0,0,${(1-b).toFixed(3)})`;
+      sctx.fillRect(0,0,sw,sh);
+      sctx.globalCompositeOperation='source-over';
+    }
+    if(s.eyes) sctx.drawImage(entEyes, 0, 0);      // 눈은 어둠 무시
+    // 컬럼 단위로 zbuf 클리핑하여 그리기
+    let runStart = -1;
+    for(let x=x0; x<=x1+1; x++){
+      const vis = x<=x1 && zbuf[x] > s.depth;
+      if(vis && runStart<0) runStart = x;
+      else if(!vis && runStart>=0){
+        const u0 = (runStart - (scrX-wpx/2)) / wpx;
+        const u1 = (x - (scrX-wpx/2)) / wpx;
+        ctx.drawImage(scratch,
+          u0*sw, 0, (u1-u0)*sw, sh,
+          runStart, top, x-runStart, hpx);
+        runStart = -1;
+      }
+    }
+  }
+}
+
+// =========================================================
+// 게임 흐름
+// =========================================================
+function fmtTime(s){ return ((s/60)|0) + '분 ' + ((s%60)|0) + '초'; }
+
+function gameOver(){
+  if(gameState!=='play') return;
+  gameState='dead';
+  if(document.exitPointerLock) document.exitPointerLock();
+  const sc = $('scare');
+  sc.style.display='flex';
+  setTimeout(()=>{
+    sc.style.display='none';
+    $('deadStats').innerHTML = `버틴 시간: ${fmtTime(elapsed)}<br>찾은 배터리: ${battFound} / ${NUM_BATTERIES}`;
+    $('deadOverlay').style.display='flex';
+  }, 950);
+}
+
+function win(){
+  if(gameState!=='play') return;
+  gameState='win';
+  if(document.exitPointerLock) document.exitPointerLock();
+  $('winStats').innerHTML = `탈출까지 걸린 시간: ${fmtTime(elapsed)}<br>찾은 배터리: ${battFound} / ${NUM_BATTERIES}`;
+  $('winOverlay').style.display='flex';
+}
+
+function startRun(){
+  genMaze();
+  player.x = spawnCell[0]; player.y = spawnCell[1];
+  player.yaw = Math.random()*6.283; player.pitch = 0;
+  ent.x = entitySpawnCell[0]; ent.y = entitySpawnCell[1];
+  ent.state='wander'; ent.path=[]; ent.pathI=0; ent.repath=0; ent.loseT=0;
+  batteries = batteryCells.map(c=>({x:c[0], y:c[1], taken:false}));
+  battery=100; battFound=0; flashOn=true; elapsed=0; blackoutT=0;
+  $('battCount').textContent = `🔋 배터리: 0 / ${NUM_BATTERIES}`;
+  $('deadOverlay').style.display='none';
+  $('winOverlay').style.display='none';
+  gameState='play';
+  if(canvas.requestPointerLock) try{ canvas.requestPointerLock(); }catch(e){}
+}
+
+// =========================================================
+// 입력
+// =========================================================
+addEventListener('keydown', e=>{
+  keys[e.code]=true;
+  if(e.code==='KeyF' && gameState==='play'){
+    if(battery>0) flashOn=!flashOn;
+    else showMsg('배터리가 없다…', 1500);
+  }
+  if(['KeyW','KeyA','KeyS','KeyD','Space'].includes(e.code)) e.preventDefault();
+});
+addEventListener('keyup', e=> keys[e.code]=false);
+
+let dragging=false, lastX=0, lastY=0;
+function look(dx,dy){
+  player.yaw += dx*.0024;
+  player.pitch -= dy*.0018;
+  player.pitch = Math.max(-.6, Math.min(.6, player.pitch));
+}
+document.addEventListener('mousemove', e=>{
+  if(gameState!=='play') return;
+  if(document.pointerLockElement===canvas) look(e.movementX, e.movementY);
+  else if(dragging){ look(e.clientX-lastX, e.clientY-lastY); lastX=e.clientX; lastY=e.clientY; }
+});
+canvas.addEventListener('mousedown', e=>{
+  if(gameState!=='play') return;
+  dragging=true; lastX=e.clientX; lastY=e.clientY;
+  if(document.pointerLockElement!==canvas && canvas.requestPointerLock){
+    try{ canvas.requestPointerLock(); }catch(err){}
+  }
+});
+addEventListener('mouseup', ()=> dragging=false);
+
+$('startBtn').addEventListener('click', ()=>{
+  $('startOverlay').style.display='none';
+  startRun();
+});
+document.querySelectorAll('.againBtn').forEach(b=> b.addEventListener('click', startRun));
+
+// =========================================================
+// 메인 루프
+// =========================================================
+let lastT = performance.now();
+function loop(now){
+  requestAnimationFrame(loop);
+  const dt = Math.min((now-lastT)/1000, .05);
+  lastT = now;
+
+  if(gameState==='play'){
+    elapsed += dt;
+    const moving = movePlayer(dt);
+    if(moving) headBob += dt*((keys['ShiftLeft']||keys['ShiftRight'])?11:7.5);
+    entityAI(dt);
+    updateBattery(dt);
+    updatePickups();
+    lightsFX(dt);
+  }
+  render();
+}
+genMaze();
+player.x = spawnCell[0]; player.y = spawnCell[1];
+ent.x = entitySpawnCell[0]; ent.y = entitySpawnCell[1];
+batteries = batteryCells.map(c=>({x:c[0], y:c[1], taken:false}));
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
